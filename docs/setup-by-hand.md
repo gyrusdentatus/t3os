@@ -211,6 +211,40 @@ Now write over the USB drive, or keep it in a safe place. It holds the keys of
 your PC. The same secrets are on your computer, in `~/.config/t3os/secrets` and
 `~/t3os/stick/.cache`. Delete these two folders if you do not plan another PC.
 
+## A Raspberry Pi, a Mac or a small VM
+
+The stick is for a PC. For everything else, [`stick/image.sh`](../stick/image.sh) makes a disk
+image that starts by itself, and you choose what goes on it. The settings are the same as for
+the stick.
+
+```sh
+stick/image.sh pi          # Raspberry Pi 4, 5 or CM4
+stick/image.sh vm arm64    # a virtual machine on a Mac with Apple silicon
+stick/image.sh vm amd64    # a virtual machine on a PC
+stick/image.sh seed        # only the cloud-init file, for a machine that already runs Ubuntu 26.04
+```
+
+`T3OS_PARTS` says what to install, with commas between the names:
+
+| Part | What it is |
+|---|---|
+| `browser` | Chrome without a screen. Programs control it on port 9222 of the box itself. The default |
+| `screen` | The full desktop for agents, with VNC |
+| `claude`, `codex` | The coding agents |
+| `t3code` | T3 Code as a service |
+| `tools` | Node, Go, Rust, media and build tools |
+
+```sh
+T3OS_PARTS=browser,claude stick/image.sh pi
+```
+
+The image is `stick/.cache/t3os-pi.img` or `t3os-vm.img`. **It has your Wi-Fi password and your
+Tailscale key in it until the first start, so give it to nobody.** Write the one for the Pi to a
+card with Raspberry Pi Imager ("Use custom"), or with `ISO=stick/.cache/t3os-pi.img stick/flash.sh disk4`.
+
+`browser` alone used 660 MB of memory in a virtual machine with 4 GB, checked on 2026-12-26 on a
+PC. The two ARM images have not been started yet.
+
 ## Try it in a virtual machine
 
 You can look at t3os before you erase a PC. Do steps 1 to 3, but do not write the USB

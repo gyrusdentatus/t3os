@@ -46,8 +46,30 @@ mount_storage() {
   mountpoint -q "$target" || mount "$target"
 }
 
+# An SD card or a VM has one partition, so no volumes. Chrome needs some swap with 4 GB of RAM.
+make_swap_file() {
+  local ram free size
+  ram=$(awk '/^MemTotal/ { print int($2 / 1048576 + 0.99) }' /proc/meminfo)
+  free=$(df --output=avail -BG / | tail -n 1 | tr -dc 0-9)
+  size=$((ram < 4 ? ram : 4))
+  ((size <= free / 4)) || size=$((free / 4))
+  ((size > 0)) || return 0
+  if ! grep -q '^/swapfile ' /etc/fstab; then
+    rm -f /swapfile
+    install -m 600 /dev/null /swapfile
+    fallocate -l "${size}G" /swapfile
+    mkswap /swapfile
+    echo "/swapfile none swap sw 0 0" >>/etc/fstab
+  fi
+  swapon -a
+}
+
 storage() {
   local vg home=/home/${user:?} d tmp uid
+  if [[ ${T3OS_TARGET:-pc} != pc ]]; then
+    make_swap_file
+    return
+  fi
   vg=$(lvs --noheadings -o vg_name "$(findmnt -no SOURCE /)" | tr -d ' ')
   uid=$(id -u "$user")
   make_swap

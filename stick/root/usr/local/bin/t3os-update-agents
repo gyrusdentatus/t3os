@@ -6,9 +6,13 @@ export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 export CODEX_NON_INTERACTIVE=1
 failed=0
 
-"$HOME/.local/bin/codex" update || failed=1
-"$HOME/.local/bin/claude" install latest || failed=1
-
-"$HOME/.local/bin/codex" --version || failed=1
-"$HOME/.local/bin/claude" --version || failed=1
+# A box can have only one of them (T3OS_PARTS).
+if command -v codex >/dev/null; then
+  codex update || failed=1
+  codex --version || failed=1
+fi
+if command -v claude >/dev/null; then
+  claude install latest || failed=1
+  claude --version || failed=1
+fi
 exit "$failed"

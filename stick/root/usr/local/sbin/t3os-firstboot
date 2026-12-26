@@ -7,7 +7,8 @@
 set -Eeuo pipefail
 export DEBIAN_FRONTEND=noninteractive
 state=/var/lib/t3os
-# T3OS_USER, T3OS_HOSTNAME, T3OS_HOSTNAME_PREFIX, T3CODE_CHANNEL, T3OS_INSTALL_PING (from build.sh).
+# T3OS_USER, T3OS_HOSTNAME, T3OS_HOSTNAME_PREFIX, T3CODE_CHANNEL, T3OS_INSTALL_PING, T3OS_TARGET and
+# T3OS_PARTS (from build.sh).
 . /etc/t3os/settings
 user=$T3OS_USER
 current=start
@@ -17,6 +18,12 @@ apt=(apt-get -y -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confdef
   -o Dpkg::Options::=--force-confold)
 
 finished=() # the steps that are done, for the login screen
+# What the owner chose. Settings from before the choice have none, and mean all of a PC.
+parts=${T3OS_PARTS:-screen,claude,codex,t3code,tools}
+target=${T3OS_TARGET:-pc}
+part() { [[ ,$parts, == *,"$1",* ]]; }
+commas=${parts//[^,]/}
+export T3OS_STEPS=$((6 + ${#commas})) # five for every box, and one for each part
 status() {
   /usr/local/lib/t3os/console "$1" "${finished[@]}"
   agetty --reload 2>/dev/null || true
@@ -130,12 +137,16 @@ tailscale_join() {
 # apt gets only what is newer.
 packages() {
   "${apt[@]}" purge --auto-remove "${unwanted_packages[@]}"
-  update-grub
+  [[ $target != pc ]] || update-grub
   add_github_source
   "${apt[@]}" update
   "${apt[@]}" full-upgrade
+  if ! part tools; then
+    "${apt[@]}" install "${small_packages[@]}"
+    return
+  fi
   "${apt[@]}" install "${base_packages[@]}"
-  "${apt[@]}" install "$kernel_package"
+  [[ $target != pc ]] || "${apt[@]}" install "$kernel_package"
   ln -sf /usr/bin/fdfind /usr/local/bin/fd
 }
 
@@ -193,6 +204,12 @@ tools() {
 
 # The agent screen: Xvnc on :99, Chrome, and the desktop MCP server.
 desktop() { one_apt /usr/local/sbin/t3os-desktop-setup; }
+
+# Chrome without a screen, for programs. It listens only on the box itself, port 9222.
+browser() {
+  one_apt install_chrome
+  systemctl enable --now "t3os-browser@$user.service"
+}
 
 # A power cut during a package install leaves dpkg half done, and then every
 # apt-get install fails. Repair that at every start.
@@ -259,15 +276,16 @@ prepare_user
 # dev tools if they still run.
 (
   status() { :; }
-  step tools "installing dev tools (slow)"
+  ! part tools || step tools "installing dev tools (slow)"
 ) &
 tools=$!
-try_step desktop "installing the agent screen"
-try_step claude "installing Claude Code"
-try_step codex "installing Codex"
-try_step t3code "installing T3 Code"
+if part browser; then try_step browser "installing the browser"; fi
+if part screen; then try_step desktop "installing the agent screen"; fi
+if part claude; then try_step claude "installing Claude Code"; fi
+if part codex; then try_step codex "installing Codex"; fi
+if part t3code; then try_step t3code "installing T3 Code"; fi
 ! kill -0 "$tools" 2>/dev/null || status "installing dev tools (slow)"
-if wait "$tools"; then finished+=("installing dev tools"); else failed+=(tools); fi
+if ! wait "$tools"; then failed+=(tools); elif part tools; then finished+=("installing dev tools"); fi
 # Try the failed steps again for 10 minutes. Then finish without them. Not a number of
 # tries: a firewall that drops packets makes each try minutes long.
 [[ -e $state/retry ]] || touch "$state/retry"
@@ -294,7 +312,7 @@ elif [[ -z $ts ]]; then
 fi
 if ((${#failed[@]})); then
   status "incomplete, ${failed[*]} failed (see $state/${failed[0]}.log): ssh $user@$(hostname) $ts"
-elif grep -q '^t3os: .* failed$' "$state/tools.log"; then
+elif part tools && grep -q '^t3os: .* failed$' "$state/tools.log"; then
   status "dev tools incomplete (see $state/tools.log): ssh $user@$(hostname) $ts"
 else
   status "ready: ssh $user@$(hostname) $ts"

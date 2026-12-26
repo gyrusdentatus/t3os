@@ -111,7 +111,8 @@ Ultra) and two servers run versions from before 0.0.1.
 
 **Not tested:** laptops, older PCs, Intel Macs.
 
-**Does not work:** ARM processors.
+**Does not work:** the installer on ARM processors. For a Raspberry Pi or a Mac there is
+[an image](docs/setup-by-hand.md#a-raspberry-pi-a-mac-or-a-small-vm), not started on ARM yet.
 
 - **t3os updates only with your yes.** An agent tells you about a new release and
   [updates the PC](docs/daily-use.md#updates) if you agree. The disk layout stays.

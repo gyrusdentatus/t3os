@@ -244,6 +244,10 @@ class LayerTests(unittest.TestCase):
         layer = (STICK / "layer.sh").read_text()
         box = "".join((STICK / "root/usr/local/sbin" / name).read_text() for name in ("t3os-firstboot", "t3os-desktop-setup"))
         self.assertGreater(len(lists), 5)
+        packages = dict(re.findall(r"^(\w+)=\(([^)]*)\)", (STICK / "root/usr/local/lib/t3os/packages.sh").read_text(), re.M))
+        # The layer is for a PC with the dev tools. The short list is a part of the long one.
+        self.assertLessEqual(set(packages["small_packages"].split()), set(packages["base_packages"].split()))
+        lists.remove("small_packages")
         for name in lists:
             self.assertRegex(layer, rf"\$\{{?{name}\b")
             if name != "browser_packages":  # the browsers ask for these themselves

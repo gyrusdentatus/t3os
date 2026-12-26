@@ -1,0 +1,19 @@
+[Unit]
+Description=Chrome without a screen, for the user %i
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=%i
+# Programs control it over the DevTools protocol. Only the box itself reaches the port, because
+# whoever does has the whole browser. From another computer: ssh -L 9222:127.0.0.1:9222 <box>
+ExecStart=/usr/bin/google-chrome-stable --headless --remote-debugging-port=9222 \
+  --user-data-dir=/home/%i/.local/share/t3os-browser --no-first-run --no-default-browser-check \
+  --password-store=basic about:blank
+Restart=always
+RestartSec=5
+# Without enough memory, only the page that needs it fails.
+OOMPolicy=continue
+
+[Install]
+WantedBy=multi-user.target

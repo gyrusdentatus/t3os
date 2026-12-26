@@ -1,0 +1,20 @@
+#cloud-config
+# Sets up a ready Ubuntu image, such as the one for the Raspberry Pi. build.sh seed fills in the
+# @...@ values. cloud-init reads this once, at the first start. autoinstall.yaml is the same for a PC.
+timezone: @TIMEZONE@
+ssh_pwauth: false
+disable_root: true
+users:
+  - name: @USER@
+    gecos: @NAME@
+    groups: [adm, sudo]
+    shell: /bin/bash
+    lock_passwd: false # t3os-firstboot locks it unless the build set one
+    passwd: @PASSWORD_HASH@
+write_files:
+  - path: /run/t3os.tar.gz
+    permissions: "0600"
+    encoding: b64
+    content: @FILES@
+runcmd:
+  - [sh, -c, "tar -xzf /run/t3os.tar.gz -C /run && sh /run/t3os/late.sh / && sh /run/t3os/start.sh"]

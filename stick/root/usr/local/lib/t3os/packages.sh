@@ -13,6 +13,9 @@ base_packages=(git gh git-lfs curl wget jq ripgrep fd-find tmux btop
   dnsutils time xvfb xauth hyperfine imagemagick sqlite3 golang-go avahi-daemon
   iw python-is-python3 python3-pil ffmpeg)
 
+# For a box without the dev tools. The agents need git, and the hook of the Wi-Fi card needs iw.
+small_packages=(git gh curl jq ripgrep tmux btop unzip avahi-daemon iw)
+
 # The newest Canonical-signed kernel for 26.04 (Secure Boot keeps working).
 # t3os-kernel.sources takes it from 26.10 (Linux 7.3), so the bundled kernel
 # and drivers such as the MT7902 Wi-Fi get updates. Image only: the
@@ -37,6 +40,15 @@ browser_packages=(ca-certificates fonts-liberation libcurl4t64 libgtk-3-0t64 lib
   libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 fonts-noto-color-emoji fonts-unifont
   libfontconfig1 libfreetype6 xfonts-cyrillic xfonts-scalable fonts-ipafont-gothic fonts-wqy-zenhei
   fonts-tlwg-loma-otf fonts-freefont-ttf)
+
+# Google Chrome. Its package adds Google's apt repo for updates. The caller sets `apt`.
+# /usr/local/bin/google-chrome is ours and is there before Chrome, so look for Chrome itself.
+install_chrome() {
+  ! command -v google-chrome-stable >/dev/null || return 0
+  curl -fsSL -o /tmp/chrome.deb "https://dl.google.com/linux/direct/google-chrome-stable_current_$(dpkg --print-architecture).deb"
+  "${apt[@]}" install /tmp/chrome.deb
+  rm -f /tmp/chrome.deb
+}
 
 # GitHub CLI from GitHub's own repo. Ubuntu's gh lags behind, but it will do on a
 # network that blocks GitHub's.

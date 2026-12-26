@@ -224,6 +224,13 @@ class ParserTests(unittest.TestCase):
             box.t3 = Path(t3)
             self.assertEqual(box.label(box.t3 / "worktrees"), f"{shown}/worktrees")
 
+    def test_a_part_that_was_left_out_is_not_a_fault(self):
+        small = "T3OS_TARGET=pi\nT3OS_PARTS=browser\n"
+        for key, part in {"tools.core": "tools", "tools.agent-updates": "t3code", "screen.vnc": "screen",
+                          "jobs.t3-local": "t3code", "jobs.browser": "", "boot.clock": ""}.items():
+            self.assertEqual(doctor.left_out(key, small), part, key)
+            self.assertEqual(doctor.left_out(key, "T3OS_USER=ann\n"), "", "settings from before the choice")
+
     def test_worst_ignores_skips(self):
         self.assertEqual(doctor.worst([doctor.SKIP, doctor.OK, doctor.WARN]), doctor.WARN)
         self.assertEqual(doctor.worst([doctor.SKIP]), doctor.SKIP)

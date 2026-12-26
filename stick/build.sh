@@ -4,6 +4,8 @@
 #   T3OS_CONFIG=~/.config/t3os/build.env stick/build.sh     build the ISO
 #   stick/build.sh fetch                                    only download what it needs: the
 #                                                           Ubuntu ISO and the package layer
+#   stick/build.sh seed                                     no ISO: write .cache/stage/user-data, which
+#                                                           sets up an Ubuntu image (image.sh uses it)
 #
 # The settings are environment variables. T3OS_CONFIG names a file of them
 # (KEY=value lines, quotes and comments allowed). No shell expansion.
@@ -18,6 +20,9 @@
 #   T3OS_PASSWORD_HASH            console password, as crypt(3) SHA-512. With
 #                                 none, the console login is locked; SSH and
 #                                 passwordless sudo still work.
+#   T3OS_PARTS                    what to install, with commas: browser (Chrome without a screen),
+#                                 screen (the agent screen), claude, codex, t3code, tools.
+#                                 Default: all but browser on a PC, only browser for `seed`.
 #   T3CODE_CHANNEL                stable (default), nightly, or preview
 #   T3OS_INSTALL_PING             0: the box does not count itself after the install
 #                                 (docs/security.md). DO_NOT_TRACK=1 does the same.
@@ -48,6 +53,7 @@ iso_name=ubuntu-26.04-live-server-amd64.iso
 iso_sha256=dec49008a71f6098d0bcfc822021f4d042d5f2db279e4d75bdd981304f1ca5d9
 base=${BASE_ISO:-$cache/$iso_name}
 stage=$cache/stage
+mode=${1:-iso}
 fail() { echo "build: $*" >&2; exit 1; }
 
 # Which t3os this is. Git puts the commit into VERSION when it makes a tarball.
@@ -102,7 +108,7 @@ download() {
 # The Ubuntu ISO, resumable, checked against the hash above, from Ubuntu's signed
 # SHA256SUMS. Ubuntu moves each point release to old-releases after the next ones.
 fetch_iso() {
-  [[ -n ${BASE_ISO:-} ]] && return
+  [[ -n ${BASE_ISO:-} || $mode == seed ]] && return
   # Name every missing tool now, not after a 3 GB download.
   local tool missing=
   for tool in curl python3 ssh-keygen xorriso; do
@@ -126,6 +132,7 @@ layer=
 resolve() { python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
 fetch_layer() {
   local hash file=$cache/t3os-packages.squashfs
+  [[ $mode != seed ]] || return 0
   if [[ -n ${T3OS_LAYER:-} ]]; then
     [[ $T3OS_LAYER != none ]] || return 0
     [[ -f $T3OS_LAYER && -s $T3OS_LAYER ]] || fail "T3OS_LAYER: there is no file $T3OS_LAYER"
@@ -153,6 +160,7 @@ allowed = {
     "T3OS_HOSTNAME_PREFIX", "T3OS_TIMEZONE", "T3OS_PASSWORD_HASH", "T3CODE_CHANNEL",
     "WIFI_SSID", "WIFI_PASS_FILE", "WIFI_PASS", "TS_AUTHKEY_FILE", "TS_AUTHKEY",
     "TS_TAGS", "T3OS_HOME", "EXTRA_CMDLINE", "T3OS_INSTALL_PING", "DO_NOT_TRACK", "T3OS_LAYER",
+    "T3OS_PARTS",
 }
 with open(sys.argv[1]) as f:
     for line_no, line in enumerate(f, 1):
@@ -180,7 +188,7 @@ PY
   done <<<"$config"
 fi
 # After the settings, because T3OS_LAYER can be one of them.
-if [[ ${1:-} == fetch ]]; then
+if [[ $mode == fetch ]]; then
   fetch_iso
   fetch_layer
   echo "build: $base is ready"
@@ -204,6 +212,11 @@ prefix=${T3OS_HOSTNAME_PREFIX:-t3os}
 for n in "$prefix" "${T3OS_HOSTNAME:-ok}"; do
   [[ $n =~ ^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$ ]] || fail "'$n' is not a valid host name: use a-z, 0-9 and -"
 done
+target=pc parts=screen,claude,codex,t3code,tools
+[[ $mode != seed ]] || { target=${T3OS_TARGET:-vm} parts=browser; }
+parts=${T3OS_PARTS:-$parts}
+[[ $parts =~ ^(browser|screen|claude|codex|t3code|tools)(,(browser|screen|claude|codex|t3code|tools))*$ ]] ||
+  fail "T3OS_PARTS '$parts': use browser, screen, claude, codex, t3code and tools, with commas between them"
 channel=${T3CODE_CHANNEL:-stable}
 [[ $channel =~ ^(stable|nightly|preview)$ ]] || fail "T3CODE_CHANNEL must be stable, nightly, or preview"
 # Either variable turns the ping off. An unclear value does too.
@@ -241,7 +254,7 @@ rm -rf "$stage"
 mkdir -p "$stage/t3os/root/usr/local/share/t3os"
 cp -R "$here/root/." "$stage/t3os/root/"
 find "$stage/t3os/root" -name .DS_Store -exec rm -f {} +
-cp "$here/early.sh" "$here/late.sh" "$here/screen.sh" "$stage/t3os/"
+cp "$here/early.sh" "$here/late.sh" "$here/screen.sh" "$here/start.sh" "$stage/t3os/"
 # First boot runs this for the dev tools.
 cp "$here/install-linux-user.sh" "$stage/t3os/root/usr/local/share/t3os/"
 # For the `t3os` command: the doctor, and the guide for a PC that is offline.
@@ -295,6 +308,8 @@ cp "$keys/ssh_host_ed25519_key" "$keys/ssh_host_ed25519_key.pub" "$stage/t3os/"
   echo "T3OS_HOSTNAME=${T3OS_HOSTNAME:-}"
   echo "T3OS_HOSTNAME_PREFIX=$prefix"
   echo "T3CODE_CHANNEL=$channel"
+  echo "T3OS_TARGET=$target"
+  echo "T3OS_PARTS=$parts"
   echo "T3OS_INSTALL_PING=$ping"
   echo "T3OS_LOCK_PASSWORD=$([[ -n ${T3OS_PASSWORD_HASH:-} ]] && echo 0 || echo 1)"
 } >"$stage/t3os/settings"
@@ -338,6 +353,28 @@ if [[ -n ${TS_AUTHKEY:-} ]]; then
   fi
   printf '%s\n' "$key" >"$stage/t3os/tailscale-authkey"
   printf '%s\n' "$tags" >"$stage/t3os/tailscale-tags"
+fi
+
+# cloud-init unpacks the folder on an Ubuntu image and runs late.sh there.
+if [[ $mode == seed ]]; then
+  python3 - "$here/user-data.yaml" "$stage" "$user" "${T3OS_NAME:-$user}" "$zone" "$hash" <<'PY'
+import base64, io, json, sys, tarfile
+template, stage, user, name, zone, hash = sys.argv[1:]
+def owner(item):
+    item.uid = item.gid = 0
+    item.uname = item.gname = "root"
+    return item
+packed = io.BytesIO()
+with tarfile.open(fileobj=packed, mode="w:gz") as tar:
+    tar.add(f"{stage}/t3os", "t3os", filter=owner)
+text = open(template).read()
+for k, v in {"@USER@": user, "@NAME@": json.dumps(name), "@TIMEZONE@": zone, "@PASSWORD_HASH@": json.dumps(hash),
+             "@FILES@": base64.b64encode(packed.getvalue()).decode()}.items():
+    text = text.replace(k, v)
+open(f"{stage}/user-data", "w").write(text)
+PY
+  echo "build: $stage/user-data is ready ($parts). It has secrets, so keep it private"
+  exit 0
 fi
 
 # The newest kernel from Ubuntu 26.10 (Linux 7.3), for new drivers such as the
